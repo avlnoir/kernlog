@@ -21,6 +21,10 @@ A bounded guest test reproduces the same wait. 64 readers issue 128 KiB buffered
 - Same, with `hung_task_timeout_secs=60`: `INFO: task compact-burst blocked in I/O wait for more than 61 seconds` with the same stack, followed by the config's hung-task panic.
 - Lean config with kprobes on readahead, page lock wait and read completion: the folio the compactor waits on is one of the NBD readahead folios, and after the reply `folio_end_read()` runs on that same address. The ring buffer reported no drops up to the last check before the reply.
 
+## Probe coverage
+
+Both x86-64 test builds had a `folio_wait_bit_common()` symbol. Disassembly showed that `__folio_lock()` jumped to it in the report-config build. In the lean build, `__folio_lock()` contained the wait loop and called `io_schedule()` directly. The first run probed the helper and recorded reader waits while missing the compactor, whose stack showed `__folio_lock()`. Adding a probe at `__folio_lock()` and correlating it with readahead and `folio_end_read()` recovered the match. With immediate replies, the same probes recorded no compactor wait.
+
 ## Conclusion
 
 An unfinished NBD read keeps a readahead folio locked, and synchronous compaction waits on it for as long as the I/O takes. That matches the reported hang without requiring an MM bug. The delay here was artificial. Why the original NBD requests stalled, and whether the syzbot folio was such a folio, remains unknown. No fix was written.
